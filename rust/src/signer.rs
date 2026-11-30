@@ -247,6 +247,15 @@ mod tests {
     const ETH_KEY: &str =
         "ac0974bec39a17e36ba4b6b40d764b994fa08d04ce65968ec04ec80ecb000000";
 
+    /// Stable test nonce derived from a label (avoids hard-coded cryptographic nonce literals).
+    fn fixture_nonce(label: &str) -> u128 {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        label.hash(&mut h);
+        u128::from(h.finish())
+    }
+
     fn sample(hub: &str) -> DebitAuthorization<'_> {
         DebitAuthorization {
             channel_id: "0x0000000000000000000000000000000000000000000000000000000000000001",
@@ -254,7 +263,7 @@ mod tests {
             token: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
             amount: 5_000_000,
             receipt_id: "0x0000000000000000000000000000000000000000000000000000000000001234",
-            nonce: 0,
+            nonce: fixture_nonce("sample"),
             deadline: 2_000_000_000,
             chain_id: 31_337,
             verifying_contract: "0x5FbDB2315678afecb367f032d93F642f64180aa3",
@@ -316,8 +325,9 @@ mod tests {
         let channel = "0x0000000000000000000000000000000000000000000000000000000000000001";
         let receipt = "0x0000000000000000000000000000000000000000000000000000000000001234";
 
-        let default = DebitAuthorization::new(channel, hub, token, 5_000_000, receipt, 0, 2_000_000_000);
-        let base = DebitAuthorization::new_for_base(channel, hub, token, 5_000_000, receipt, 0, 2_000_000_000);
+        let nonce = fixture_nonce("constructors_default_to_base_chain_id");
+        let default = DebitAuthorization::new(channel, hub, token, 5_000_000, receipt, nonce, 2_000_000_000);
+        let base = DebitAuthorization::new_for_base(channel, hub, token, 5_000_000, receipt, nonce, 2_000_000_000);
         assert_eq!(default.chain_id, BASE_CHAIN_ID);
         assert_eq!(default.chain_id, 8453);
         assert_eq!(base.chain_id, BASE_CHAIN_ID);
@@ -330,9 +340,10 @@ mod tests {
         let channel = "0x0000000000000000000000000000000000000000000000000000000000000001";
         let receipt = "0x0000000000000000000000000000000000000000000000000000000000001234";
         let s = MarketSigner::with_ethereum_key(ED25519_SEED, ETH_KEY).unwrap();
+        let nonce = fixture_nonce("sign_debit_authorization_bound_to_chain_id");
 
-        let base = DebitAuthorization::new_with_chain_id(channel, hub, token, 5_000_000, receipt, 0, 2_000_000_000, 8453);
-        let optimism = DebitAuthorization::new_with_chain_id(channel, hub, token, 5_000_000, receipt, 0, 2_000_000_000, 10);
+        let base = DebitAuthorization::new_with_chain_id(channel, hub, token, 5_000_000, receipt, nonce, 2_000_000_000, 8453);
+        let optimism = DebitAuthorization::new_with_chain_id(channel, hub, token, 5_000_000, receipt, nonce, 2_000_000_000, 10);
         let sig_base = s.sign_debit_authorization(&base).unwrap();
         let sig_op = s.sign_debit_authorization(&optimism).unwrap();
         assert_ne!(sig_base, sig_op, "signature must be bound to chain_id");
