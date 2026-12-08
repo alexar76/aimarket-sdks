@@ -11,7 +11,7 @@ Part of the [AIMarket SDKs](https://github.com/alexar76/aimarket-sdks) (Dart · 
 
 ## Install
 
-Requires Rust 1.87 or newer for the patched K256/ECDSA cryptography dependencies.
+The source build requires Rust 1.88 or newer for its locked cryptography dependencies.
 
 ```toml
 # Cargo.toml — published on crates.io:

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Ed25519 signatures use `ed25519-dalek` 3 with `curve25519-dalek` 5.1 or later
+  for the AVX-512 arithmetic fix (RUSTSEC-2026-0620). The source build declares
+  Rust 1.88, the minimum required by its previously locked `sha2` 0.11.1.
+
 ## 0.4.0
 
 Security release (2026-11-03). Builds on 0.3.0 below (published 2026-10-14). The three
