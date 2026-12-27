@@ -1,0 +1,129 @@
+{
+  "about": "Written by aimarket-hub/tests/test_nitro_attestation.py (run it as a script). A client that trusts enclavePublicKeyHex for aws_nitro and codeHash for capabilityId accepts attestation and receipt, and refuses each case of `refused`: the fields named there replace the ones above.",
+  "enclavePublicKeyHex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+  "capabilityId": "words.count@v1",
+  "codeHash": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+  "input": "{\"n\":21,\"text\":\"Grüße, ünïcode\"}",
+  "output": "{\"score\":0.5,\"words\":2}",
+  "attestation": {
+    "platform": "aws_nitro",
+    "enclave_id": "enclave_0f1e2d3c4b5a6978",
+    "code_hash": "c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0",
+    "pcr_values": {
+      "pcr0": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+      "pcr1": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+      "pcr2": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2"
+    },
+    "instance_id": "i-0123456789abcdef0",
+    "region": "us-east-1",
+    "timestamp": "2099-01-01T00:00:00Z",
+    "ttl_s": 300,
+    "signature": "ed25519:BqFtAN1eZQfxrV39n38TjsN3AH7FLjJpEKTkqsvurN8eHV2vhMlqc20XsbbYltOhAHwPFRiEYyYjhRtQYo+vAA=="
+  },
+  "attestationCanonical": "platform:aws_nitro|enclave_id:enclave_0f1e2d3c4b5a6978|code_hash:c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0c0|pcr0:a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0|pcr1:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1|pcr2:a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2|instance:i-0123456789abcdef0|region:us-east-1|timestamp:2099-01-01T00:00:00Z|ttl:300",
+  "receipt": {
+    "receipt_id": "tee_rcpt_1",
+    "attestation_id": "enclave_0f1e2d3c4b5a6978",
+    "capability_id": "words.count@v1",
+    "input_hash": "92cbdf4ceec8ef6283c05e4e9629f6d80ba0987ce5f8a16692d4fa67e866fa5b",
+    "output_hash": "c5bf1dbe0d54f5ca6b7f1207880204f65b18a1c2eb5064e0d785cde69930d1bb",
+    "price_micro_usd": 400000,
+    "timestamp": "2099-01-01T00:00:01Z",
+    "signature": "ed25519:H1VXQB93v3Z8UAQsG+hjsuuq0P/B1WPbVyC6bbRtyO7h0os/zxiNI1sXY2iZS2417EGMQsvIk7M0qmKYhGEKDQ=="
+  },
+  "receiptCanonical": "receipt_id:tee_rcpt_1|attestation_id:enclave_0f1e2d3c4b5a6978|capability_id:words.count@v1|input_hash:92cbdf4ceec8ef6283c05e4e9629f6d80ba0987ce5f8a16692d4fa67e866fa5b|output_hash:c5bf1dbe0d54f5ca6b7f1207880204f65b18a1c2eb5064e0d785cde69930d1bb|price_micro_usd:400000|timestamp:2099-01-01T00:00:01Z",
+  "refused": [
+    {
+      "name": "another input",
+      "input": "{\"n\":22,\"text\":\"Grüße, ünïcode\"}"
+    },
+    {
+      "name": "another output",
+      "output": "{\"score\":0.6,\"words\":2}"
+    },
+    {
+      "name": "receipt without a signature",
+      "receipt": {
+        "signature": ""
+      }
+    },
+    {
+      "name": "receipt signed by nobody",
+      "receipt": {
+        "signature": "ed25519:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=="
+      }
+    },
+    {
+      "name": "receipt with the attestation's signature",
+      "receipt": {
+        "signature": "ed25519:BqFtAN1eZQfxrV39n38TjsN3AH7FLjJpEKTkqsvurN8eHV2vhMlqc20XsbbYltOhAHwPFRiEYyYjhRtQYo+vAA=="
+      }
+    },
+    {
+      "name": "receipt with a changed price",
+      "receipt": {
+        "price_micro_usd": 400001
+      }
+    },
+    {
+      "name": "receipt with a changed time",
+      "receipt": {
+        "timestamp": "2099-01-01T00:00:02Z"
+      }
+    },
+    {
+      "name": "receipt of another capability",
+      "receipt": {
+        "capability_id": "words.count@v2"
+      }
+    },
+    {
+      "name": "receipt of another enclave",
+      "receipt": {
+        "attestation_id": "enclave_ffffffffffffffff"
+      }
+    },
+    {
+      "name": "attestation of other code",
+      "attestation": {
+        "code_hash": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1"
+      }
+    },
+    {
+      "name": "attestation with a changed PCR1",
+      "attestation": {
+        "pcr_values": {
+          "pcr0": "a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0",
+          "pcr1": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+          "pcr2": "a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2"
+        }
+      }
+    },
+    {
+      "name": "attestation without measurements",
+      "attestation": {
+        "pcr_values": {}
+      }
+    },
+    {
+      "name": "attestation for a platform without a key",
+      "attestation": {
+        "platform": "intel_tdx"
+      }
+    },
+    {
+      "name": "attestation without a signature",
+      "attestation": {
+        "signature": ""
+      }
+    },
+    {
+      "name": "attestation with a field that holds another field",
+      "attestation": {
+        "instance_id": "i-0123456789abcdef0|region:us-east-1",
+        "region": "",
+        "signature": "ed25519:MIFT0W38Md7hZpBoYD6wPI8pizcW9MqB2rjFfu9KWTD6BVVAYdds4eneEinJxrpJynNpiKiDfDspS2Rsk8e/AA=="
+      }
+    }
+  ]
+}

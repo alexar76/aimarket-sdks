@@ -397,10 +397,11 @@ class TeeAttestation {
 
   /// Canonical string used for signature verification.
   ///
-  /// Format: platform|enclave_id|code_hash|pcr0|instance|region|timestamp|ttl
+  /// Format: platform|enclave_id|code_hash|pcr0|pcr1|pcr2|instance|region|timestamp|ttl
   String get canonical =>
       'platform:$platform|enclave_id:$enclaveId|code_hash:$codeHash'
-      '|pcr0:${pcrValues['pcr0'] ?? ''}|instance:$instanceId'
+      '|pcr0:${pcrValues['pcr0'] ?? ''}|pcr1:${pcrValues['pcr1'] ?? ''}'
+      '|pcr2:${pcrValues['pcr2'] ?? ''}|instance:$instanceId'
       '|region:$region|timestamp:$timestamp|ttl:$ttlS';
 
   /// Parse [timestamp] as a UTC instant, or `null` if it is not a valid
@@ -451,20 +452,35 @@ class TeeAttestation {
   }
 }
 
-/// Receipt proving execution happened inside a TEE.
+/// What went into one call and what came out, signed by the enclave key.
 ///
-/// Links the input that was sent, the output that was returned, and the
-/// enclave identity that processed them.
+/// The fields prove nothing by themselves: see `TeeVerifier.verifyReceipt`.
 class TeeReceipt {
   final String receiptId;
+
+  /// `enclaveId` of the attestation this receipt belongs to.
+  final String attestationId;
+  final String capabilityId;
+
+  /// SHA-256 (hex) of the RFC 8785 text of the input.
   final String inputHash;
+
+  /// SHA-256 (hex) of the RFC 8785 text of the output.
   final String outputHash;
+
+  /// Millionths of a dollar, a whole number.
+  final int priceMicroUsd;
+  final String timestamp;
   final String signature;
 
   const TeeReceipt({
     required this.receiptId,
+    required this.attestationId,
+    required this.capabilityId,
     required this.inputHash,
     required this.outputHash,
+    required this.priceMicroUsd,
+    required this.timestamp,
     required this.signature,
   });
 
@@ -472,8 +488,12 @@ class TeeReceipt {
   factory TeeReceipt.fromJson(Map<String, dynamic> json) {
     return TeeReceipt(
       receiptId: json['receipt_id'] as String? ?? '',
+      attestationId: json['attestation_id'] as String? ?? '',
+      capabilityId: json['capability_id'] as String? ?? '',
       inputHash: json['input_hash'] as String? ?? '',
       outputHash: json['output_hash'] as String? ?? '',
+      priceMicroUsd: (json['price_micro_usd'] as num?)?.toInt() ?? 0,
+      timestamp: json['timestamp'] as String? ?? '',
       signature: json['signature'] as String? ?? '',
     );
   }
@@ -481,10 +501,21 @@ class TeeReceipt {
   /// Serialize back to hub-compatible JSON.
   Map<String, dynamic> toJson() => {
         'receipt_id': receiptId,
+        'attestation_id': attestationId,
+        'capability_id': capabilityId,
         'input_hash': inputHash,
         'output_hash': outputHash,
+        'price_micro_usd': priceMicroUsd,
+        'timestamp': timestamp,
         'signature': signature,
       };
+
+  /// Canonical string used for signature verification.
+  String get canonical =>
+      'receipt_id:$receiptId|attestation_id:$attestationId'
+      '|capability_id:$capabilityId|input_hash:$inputHash'
+      '|output_hash:$outputHash|price_micro_usd:$priceMicroUsd'
+      '|timestamp:$timestamp';
 }
 
 /// Settlement returned after closing a payment channel.

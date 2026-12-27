@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.0
+
+Security release (2026-12-26): enclave attestations and receipts. The three SDKs change the same way and stay in
+lockstep. Hub answers carry neither today, so only programs that call these checks themselves are affected.
+
+- **An unknown code hash is refused.** `verifyTeeAttestation` compared the code hash only when a trusted one was set for the
+  capability. Without one it accepted any code.
+- **Breaking: a receipt is checked in full.** `verifyTeeReceipt` compared two hashes and ignored the signature, so
+  anyone could write a receipt that passed. It now also takes the attestation and the capability id, and checks the
+  enclave's signature, the capability, the attestation it names, and that attestation. A receipt carries
+  `attestation_id`, `capability_id`, `price_micro_usd` and `timestamp` as well.
+- **Breaking:** the signed text of an attestation covers PCR0, PCR1 and PCR2, as the hub has always signed it. The SDKs
+  used PCR0 alone, so an attestation signed by the hub's code could never verify.
+- New option `enclavePublicKeys`: the enclave's public key per platform. The agent had no way to set one.
+- `fetchTrustedHashes` no longer replaces a code hash you set yourself.
+- A field that contains `|` is refused: it could be read as other fields of the signed text.
+- New shared example signed by the hub's code, `test-vectors/tee-receipt.json`, with 15 changes that must be refused.
+
 ## 0.4.0
 
 Security release (2026-11-03). Builds on 0.3.0 below (published 2026-10-14). The three

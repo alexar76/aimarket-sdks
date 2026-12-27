@@ -17,6 +17,8 @@ pub struct AimarketAgentConfig {
     /// Retained for configuration compatibility; paid invokes are always single-shot.
     pub max_retries: u32,
     pub verify_tee: bool,
+    /// Enclave public key per platform (hex or base64). Without it no attestation verifies.
+    pub enclave_public_keys: HashMap<String, String>,
     /// Key of a credit account on the hub (credits rail). When set, every invoke is paid by
     /// that account and sent as `X-API-Key`; no channel is opened or needed.
     pub api_key: Option<String>,
@@ -31,6 +33,7 @@ impl std::fmt::Debug for AimarketAgentConfig {
             .field("timeout", &self.timeout)
             .field("max_retries", &self.max_retries)
             .field("verify_tee", &self.verify_tee)
+            .field("enclave_public_keys", &self.enclave_public_keys)
             .field("api_key", &self.api_key.as_ref().map(|_| "[redacted]"))
             .finish()
     }
@@ -47,6 +50,7 @@ impl AimarketAgentConfig {
             timeout: Duration::from_secs(30),
             max_retries: 3,
             verify_tee: true,
+            enclave_public_keys: HashMap::new(),
             api_key: None,
         }
     }
@@ -107,7 +111,11 @@ impl AimarketAgent {
             .filter(|key| !key.is_empty());
         Self {
             signer: MarketSigner::new(&config.wallet_key),
-            tee_verifier: Mutex::new(TeeVerifier::new(&config.wallet_key, HashMap::new())),
+            tee_verifier: Mutex::new(TeeVerifier::with_enclave_keys(
+                &config.wallet_key,
+                HashMap::new(),
+                config.enclave_public_keys.clone(),
+            )),
             client: Client::builder()
                 .timeout(config.timeout)
                 .redirect(reqwest::redirect::Policy::none())
@@ -554,17 +562,23 @@ impl AimarketAgent {
             .verify_attestation(attestation, capability_id)
     }
 
-    /// Check a TEE receipt against the input this agent sent and the output it received.
+    /// See [`TeeVerifier::verify_receipt`]: hashes, capability, attestation and the enclave's
+    /// signature.
     pub fn verify_tee_receipt(
         &self,
         receipt: &TeeReceipt,
         sent_input: &str,
         received_output: &str,
+        attestation: &TeeAttestation,
+        capability_id: &str,
     ) -> bool {
-        self.tee_verifier
-            .lock()
-            .unwrap()
-            .verify_receipt(receipt, sent_input, received_output)
+        self.tee_verifier.lock().unwrap().verify_receipt(
+            receipt,
+            sent_input,
+            received_output,
+            attestation,
+            capability_id,
+        )
     }
 
     pub fn trust_code_hash(&self, capability_id: &str, code_hash: &str) {
@@ -1254,25 +1268,6 @@ mod tests {
         let agent = AimarketAgent::new(&url, "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
         let err = agent.fetch_trusted_hashes().await.unwrap_err();
         assert!(matches!(err, AimarketError::Protocol(_)), "{err:?}");
-    }
-
-    #[test]
-    fn verify_tee_receipt_binds_input_and_output() {
-        use sha2::{Digest, Sha256};
-        let hex_sha = |s: &str| hex::encode(Sha256::digest(s.as_bytes()));
-        let receipt = TeeReceipt {
-            receipt_id: "r-1".into(),
-            input_hash: hex_sha(r#"{"text":"hi"}"#),
-            output_hash: hex_sha(r#"{"answer":"hello"}"#),
-            signature: String::new(),
-        };
-        let agent = AimarketAgent::new("http://127.0.0.1:9", "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60");
-        assert!(agent.verify_tee_receipt(&receipt, r#"{"text":"hi"}"#, r#"{"answer":"hello"}"#));
-        assert!(!agent.verify_tee_receipt(
-            &receipt,
-            r#"{"text":"hi"}"#,
-            r#"{"answer":"tampered"}"#
-        ));
     }
 
     #[test]

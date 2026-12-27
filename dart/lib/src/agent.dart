@@ -51,6 +51,10 @@ class AimarketAgentConfig {
   /// Map of capability ID to known-good code hash for TEE verification.
   final Map<String, String>? trustedCodeHashes;
 
+  /// Enclave public key per platform (hex or base64). Without it no attestation
+  /// verifies.
+  final Map<String, String>? enclavePublicKeys;
+
   /// Whether to verify TEE attestations before invoking capabilities.
   final bool verifyTee;
 
@@ -66,6 +70,7 @@ class AimarketAgentConfig {
     this.timeout = const Duration(seconds: 30),
     this.maxRetries = 3,
     this.trustedCodeHashes,
+    this.enclavePublicKeys,
     this.verifyTee = true,
     this.apiKey,
   });
@@ -251,6 +256,8 @@ class AimarketAgent {
   /// [httpClient] allows injection of a mock client for testing.
   /// [affiliate] is sent in the X-AIMarket-Affiliate header.
   /// [trustedCodeHashes] pre-populates TEE code hash verification.
+  /// [enclavePublicKeys] is the enclave key per platform (hex or base64);
+  /// without it no attestation verifies.
   /// [timeout] sets the per-request timeout (default 30s).
   /// [maxRetries] is retained for compatibility; paid invokes are never replayed.
   /// [apiKey] is a credit-account key (from `POST /ai-market/v2/accounts`, or
@@ -262,6 +269,7 @@ class AimarketAgent {
     http.Client? httpClient,
     String affiliate = 'aimarket-sdk-dart',
     Map<String, String>? trustedCodeHashes,
+    Map<String, String>? enclavePublicKeys,
     Duration timeout = const Duration(seconds: 30),
     int maxRetries = 3,
     String? apiKey,
@@ -272,12 +280,14 @@ class AimarketAgent {
           timeout: timeout,
           maxRetries: maxRetries,
           trustedCodeHashes: trustedCodeHashes,
+          enclavePublicKeys: enclavePublicKeys,
           apiKey: (apiKey == null || apiKey.trim().isEmpty) ? null : apiKey.trim(),
         ),
         _signer = MarketSigner(privateKeyHex: walletKey),
         _teeVerifier = TeeVerifier(
           signer: MarketSigner(privateKeyHex: walletKey),
           trustedCodeHashes: trustedCodeHashes,
+          enclavePublicKeys: enclavePublicKeys,
         ),
         _http = _NoRedirectClient(httpClient ?? http.Client());
 
@@ -767,18 +777,20 @@ class AimarketAgent {
   ///
   /// Call this if you fetched the manifest separately and want to check
   /// the attestation before sending any data to the capability.
-  /// Returns true if the capability runs in a verified enclave.
+  /// Returns true if the enclave key you configured signed the code hash you
+  /// trust, and the attestation is fresh.
   bool verifyTeeAttestation(TeeAttestation attestation, String capabilityId) {
     return _teeVerifier.verifyAttestation(attestation, capabilityId);
   }
 
   /// Verify TEE receipt AFTER invoking.
   ///
-  /// Proves that the output was generated inside the attested enclave by
-  /// comparing the input/output hashes captured in the receipt.
-  bool verifyTeeReceipt(
-      TeeReceipt receipt, String sentInput, String receivedOutput) {
-    return _teeVerifier.verifyReceipt(receipt, sentInput, receivedOutput);
+  /// See [TeeVerifier.verifyReceipt]: hashes, capability, attestation and the
+  /// enclave's signature.
+  bool verifyTeeReceipt(TeeReceipt receipt, String sentInput,
+      String receivedOutput, TeeAttestation attestation, String capabilityId) {
+    return _teeVerifier.verifyReceipt(
+        receipt, sentInput, receivedOutput, attestation, capabilityId);
   }
 
   /// Register a known-good code hash for a trusted capability.

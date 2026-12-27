@@ -1,7 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
+Security release (2026-12-26): enclave attestations and receipts. The three SDKs change the same way and stay in
+lockstep. Hub answers carry neither today, so only programs that call these checks themselves are affected.
+
+- **An unknown code hash is refused.** `verify_tee_attestation` compared the code hash only when a trusted one was set for the
+  capability. Without one it accepted any code.
+- **Breaking: a receipt is checked in full.** `verify_tee_receipt` compared two hashes and ignored the signature, so
+  anyone could write a receipt that passed. It now also takes the attestation and the capability id, and checks the
+  enclave's signature, the capability, the attestation it names, and that attestation. A receipt carries
+  `attestation_id`, `capability_id`, `price_micro_usd` and `timestamp` as well.
+- **Breaking:** the signed text of an attestation covers PCR0, PCR1 and PCR2, as the hub has always signed it. The SDKs
+  used PCR0 alone, so an attestation signed by the hub's code could never verify.
+- New option `AimarketAgentConfig::enclave_public_keys`: the enclave's public key per platform. The agent had no way to set one.
+- `fetch_trusted_hashes` no longer replaces a code hash you set yourself.
+- A field that contains `|` is refused: it could be read as other fields of the signed text.
+- New shared example signed by the hub's code, `test-vectors/tee-receipt.json`, with 15 changes that must be refused.
 - Ed25519 signatures use `ed25519-dalek` 3 with `curve25519-dalek` 5.1 or later
   for the AVX-512 arithmetic fix (RUSTSEC-2026-0620). The source build declares
   Rust 1.88, the minimum required by its previously locked `sha2` 0.11.1.

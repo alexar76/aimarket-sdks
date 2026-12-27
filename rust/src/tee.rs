@@ -1,7 +1,7 @@
 use crate::models::{TeeAttestation, TeeReceipt};
 use crate::signer::MarketSigner;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Recognized TEE platform identifiers.
@@ -70,8 +70,6 @@ impl TrustedHashCache {
     }
 }
 
-/// Local TEE attestation verifier.
-///
 /// Placeholder values registered for each supported platform. These are NOT
 /// real trust anchors — they exist only so the verifier knows which platforms
 /// it expects an operator to configure. A configured key MUST replace them via
@@ -94,9 +92,21 @@ fn is_placeholder_enclave_key(key: &str) -> bool {
         .any(|(_, placeholder)| *placeholder == key)
 }
 
+/// A `|` inside a field could be read as the start of another field of the signed text.
+fn has_separator(fields: &[&str]) -> bool {
+    fields.iter().any(|f| f.contains('|'))
+}
+
+/// Verifies TEE attestations and receipts client-side, against the enclave key and the code hash
+/// YOU configured. Neither has a default: without them everything is refused.
+///
+/// The SDK does not read hardware evidence. Get the enclave key from a document you checked: for
+/// AWS Nitro, `verify_nitro_attestation` in `aimarket-hub` returns it as `public_key`.
 pub struct TeeVerifier {
     signer: MarketSigner,
     trusted_code_hashes: HashMap<String, String>,
+    /// Capabilities whose hash the caller set: a hub registry does not replace those.
+    pinned: HashSet<String>,
     hash_cache: TrustedHashCache,
     enclave_public_keys: HashMap<String, String>,
 }
@@ -118,6 +128,7 @@ impl TeeVerifier {
         enclave_public_keys.extend(enclave_overrides);
         Self {
             signer: MarketSigner::new(wallet_key_hex),
+            pinned: trusted.keys().cloned().collect(),
             trusted_code_hashes: trusted,
             hash_cache: TrustedHashCache::new(Duration::from_secs(300)),
             enclave_public_keys,
@@ -125,6 +136,11 @@ impl TeeVerifier {
     }
 
     pub fn trust_code_hash(&mut self, capability_id: &str, code_hash: &str) {
+        self.pinned.insert(capability_id.to_string());
+        self.remember(capability_id, code_hash);
+    }
+
+    fn remember(&mut self, capability_id: &str, code_hash: &str) {
         self.trusted_code_hashes
             .insert(capability_id.to_string(), code_hash.to_string());
         self.hash_cache.set(capability_id, code_hash);
@@ -132,6 +148,9 @@ impl TeeVerifier {
 
     /// Trust every entry of a hub's code registry — the body of
     /// `{hub}/.well-known/trusted-code-hashes.json`, `{"hashes": [{"capability_id", "code_hash"}]}`.
+    ///
+    /// This trusts the hub: to be protected FROM the hub's operator, pin the hash with
+    /// [`TeeVerifier::trust_code_hash`]. A pinned hash is never replaced by the registry.
     ///
     /// Entries missing either field are skipped. Returns how many entries the document lists,
     /// the count the TypeScript and Dart SDKs return from `fetchTrustedHashes`.
@@ -143,7 +162,9 @@ impl TeeVerifier {
             let capability_id = entry.get("capability_id").and_then(|v| v.as_str());
             let code_hash = entry.get("code_hash").and_then(|v| v.as_str());
             if let (Some(capability_id), Some(code_hash)) = (capability_id, code_hash) {
-                self.trust_code_hash(capability_id, code_hash);
+                if !self.pinned.contains(capability_id) {
+                    self.remember(capability_id, code_hash);
+                }
             }
         }
         entries.len()
@@ -154,31 +175,62 @@ impl TeeVerifier {
         att: &TeeAttestation,
         capability_id: &str,
     ) -> TeeVerificationResult {
+        let failures = self.attestation_failures(att, capability_id, true);
+        if failures.is_empty() {
+            TeeVerificationResult::pass()
+        } else {
+            TeeVerificationResult::fail(failures)
+        }
+    }
+
+    fn attestation_failures(
+        &mut self,
+        att: &TeeAttestation,
+        capability_id: &str,
+        must_be_fresh: bool,
+    ) -> Vec<String> {
         let mut failures = Vec::new();
 
         if !platform::is_supported(&att.platform) {
             failures.push(format!("Unsupported TEE platform: {}", att.platform));
         }
 
-        if att.is_expired() {
+        if chrono_like_parse(&att.timestamp).is_err() {
+            failures.push(format!("Invalid attestation timestamp: {}", att.timestamp));
+        } else if must_be_fresh && att.is_expired() {
             failures.push("Attestation expired".into());
         }
 
         if att.pcr_values.is_empty() {
             failures.push("PCR values are empty — attestation lacks hardware proof".into());
         }
+        if has_separator(&[
+            &att.platform,
+            &att.enclave_id,
+            &att.code_hash,
+            att.pcr("pcr0"),
+            att.pcr("pcr1"),
+            att.pcr("pcr2"),
+            &att.instance_id,
+            &att.region,
+            &att.timestamp,
+        ]) {
+            failures.push("A field of the attestation contains '|'".into());
+        }
 
         let expected = self
             .hash_cache
             .get(capability_id)
             .or_else(|| self.trusted_code_hashes.get(capability_id).cloned());
-        if let Some(expected_hash) = expected {
-            if att.code_hash != expected_hash {
-                failures.push(format!(
-                    "Code hash mismatch: expected {}, got {}",
-                    expected_hash, att.code_hash
-                ));
-            }
+        match expected.filter(|hash| !hash.is_empty()) {
+            None => failures.push(format!(
+                "No trusted code hash for {capability_id}: set one with trust_code_hash"
+            )),
+            Some(expected_hash) if att.code_hash != expected_hash => failures.push(format!(
+                "Code hash mismatch: expected {}, got {}",
+                expected_hash, att.code_hash
+            )),
+            Some(_) => {}
         }
 
         match self.enclave_public_keys.get(&att.platform) {
@@ -196,27 +248,47 @@ impl TeeVerifier {
             )),
             _ => {}
         }
-
-        if failures.is_empty() {
-            TeeVerificationResult::pass()
-        } else {
-            TeeVerificationResult::fail(failures)
-        }
+        failures
     }
 
     pub fn verify_attestation(&mut self, att: &TeeAttestation, capability_id: &str) -> bool {
         self.verify_attestation_detailed(att, capability_id).is_valid
     }
 
+    /// True when the enclave of `attestation` signed that it was given `sent_input` for
+    /// `capability_id` and answered `received_output`. Both texts are the RFC 8785 form of the
+    /// value (sorted keys, no spaces), which is what the enclave hashed.
+    ///
+    /// The attestation is checked again here (platform, code hash, signature) except for its age:
+    /// a long call may outlive it. Check the age with [`TeeVerifier::verify_attestation`] before
+    /// you send the input.
     pub fn verify_receipt(
-        &self,
+        &mut self,
         receipt: &TeeReceipt,
-        expected_input: &str,
+        sent_input: &str,
         received_output: &str,
+        attestation: &TeeAttestation,
+        capability_id: &str,
     ) -> bool {
-        let input_hash = sha256_hex(expected_input);
-        let output_hash = sha256_hex(received_output);
-        receipt.input_hash == input_hash && receipt.output_hash == output_hash
+        if receipt.input_hash != sha256_hex(sent_input)
+            || receipt.output_hash != sha256_hex(received_output)
+            || receipt.capability_id != capability_id
+            || receipt.attestation_id != attestation.enclave_id
+            || has_separator(&[
+                &receipt.receipt_id,
+                &receipt.attestation_id,
+                capability_id,
+                &receipt.timestamp,
+            ])
+            || !self
+                .attestation_failures(attestation, capability_id, false)
+                .is_empty()
+        {
+            return false;
+        }
+        self.enclave_public_keys
+            .get(&attestation.platform)
+            .is_some_and(|key| self.signer.verify(key, &receipt.signature, &receipt.canonical()))
     }
 }
 
@@ -226,14 +298,36 @@ fn sha256_hex(input: &str) -> String {
     hex::encode(h.finalize())
 }
 
-impl TeeAttestation {
+impl TeeReceipt {
+    /// The text the enclave signs.
     pub fn canonical(&self) -> String {
         format!(
-            "platform:{}|enclave_id:{}|code_hash:{}|pcr0:{}|instance:{}|region:{}|timestamp:{}|ttl:{}",
+            "receipt_id:{}|attestation_id:{}|capability_id:{}|input_hash:{}|output_hash:{}|price_micro_usd:{}|timestamp:{}",
+            self.receipt_id,
+            self.attestation_id,
+            self.capability_id,
+            self.input_hash,
+            self.output_hash,
+            self.price_micro_usd,
+            self.timestamp,
+        )
+    }
+}
+
+impl TeeAttestation {
+    fn pcr(&self, name: &str) -> &str {
+        self.pcr_values.get(name).map_or("", |v| v)
+    }
+
+    pub fn canonical(&self) -> String {
+        format!(
+            "platform:{}|enclave_id:{}|code_hash:{}|pcr0:{}|pcr1:{}|pcr2:{}|instance:{}|region:{}|timestamp:{}|ttl:{}",
             self.platform,
             self.enclave_id,
             self.code_hash,
-            self.pcr_values.get("pcr0").map_or("", |v| v),
+            self.pcr("pcr0"),
+            self.pcr("pcr1"),
+            self.pcr("pcr2"),
             self.instance_id,
             self.region,
             self.timestamp,

@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 import 'package:aimarket_agent/aimarket_agent.dart';
@@ -877,25 +876,6 @@ void main() {
       final r = verifier.verifyAttestationDetailed(badPlatform, 'cap_1');
       expect(r.isValid, false);
       expect(r.failures.any((f) => f.contains('Unsupported')), isTrue);
-    });
-
-    test('verifyReceipt checks input and output hashes', () {
-      final input = '{"role":"PM"}';
-      final output = '{"score":85}';
-
-      final inputHash =
-          sha256.convert(utf8.encode(input)).toString();
-      final outputHash =
-          sha256.convert(utf8.encode(output)).toString();
-
-      final receipt = TeeReceipt(
-        receiptId: 'r_1',
-        inputHash: inputHash,
-        outputHash: outputHash,
-        signature: 'sig',
-      );
-      expect(verifier.verifyReceipt(receipt, input, output), true);
-      expect(verifier.verifyReceipt(receipt, input, 'wrong'), false);
     });
   });
 

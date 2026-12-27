@@ -27,7 +27,7 @@ const { AimarketAgent } = require('@aimarket/agent');
 `market` is exported by the published package since 0.2.2:
 
 ```bash
-npm install @aimarket/agent@0.4.0
+npm install @aimarket/agent@0.5.0
 ```
 
 Or [download a runnable consumer project](https://play.modelmarket.dev/start?role=consumer&stack=typescript).

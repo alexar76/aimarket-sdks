@@ -29,6 +29,7 @@ export {
   channelBalanceRatio,
   channelIsExpired,
   attestationCanonical,
+  teeReceiptCanonical,
 } from './models';
 export {
   MarketSigner,

@@ -44,10 +44,19 @@ export interface TeeAttestation {
   signature: string;
 }
 
+/** What went into one call and what came out, signed by the enclave key. */
 export interface TeeReceipt {
   receipt_id: string;
+  /** `enclave_id` of the attestation this receipt belongs to. */
+  attestation_id: string;
+  capability_id: string;
+  /** SHA-256 (hex) of the RFC 8785 text of the input. */
   input_hash: string;
+  /** SHA-256 (hex) of the RFC 8785 text of the output. */
   output_hash: string;
+  /** Millionths of a dollar, a whole number. */
+  price_micro_usd: number;
+  timestamp: string;
   signature: string;
 }
 
@@ -162,7 +171,18 @@ export function channelIsExpired(channel: Channel): boolean {
 export function attestationCanonical(att: TeeAttestation): string {
   return (
     `platform:${att.platform}|enclave_id:${att.enclave_id}|code_hash:${att.code_hash}` +
-    `|pcr0:${att.pcr_values.pcr0 ?? ''}|instance:${att.instance_id}` +
+    `|pcr0:${att.pcr_values.pcr0 ?? ''}|pcr1:${att.pcr_values.pcr1 ?? ''}` +
+    `|pcr2:${att.pcr_values.pcr2 ?? ''}|instance:${att.instance_id}` +
     `|region:${att.region}|timestamp:${att.timestamp}|ttl:${att.ttl_s}`
+  );
+}
+
+/** Canonical string used for TEE receipt signature verification. */
+export function teeReceiptCanonical(receipt: TeeReceipt): string {
+  return (
+    `receipt_id:${receipt.receipt_id}|attestation_id:${receipt.attestation_id}` +
+    `|capability_id:${receipt.capability_id}|input_hash:${receipt.input_hash}` +
+    `|output_hash:${receipt.output_hash}|price_micro_usd:${receipt.price_micro_usd}` +
+    `|timestamp:${receipt.timestamp}`
   );
 }

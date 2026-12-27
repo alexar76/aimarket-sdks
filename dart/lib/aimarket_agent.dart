@@ -39,12 +39,16 @@
 ///   // Phase 4: Settle the channel
 ///   await agent.closeChannel(channel.id);
 ///
-///   // Phase 5: Verify TEE receipt (optional)
-///   if (result.teeReceipt != null) {
+///   // Phase 5: Verify the TEE receipt, for a capability that runs in an
+///   // enclave whose key (`enclavePublicKeys`) and code hash you configured.
+///   // The texts are RFC 8785: sorted keys, no spaces.
+///   if (result.teeReceipt != null && result.teeAttestation != null) {
 ///     final ok = agent.verifyTeeReceipt(
 ///       result.teeReceipt!,
-///       jsonEncode({'target_role': 'Senior PM'}),
-///       jsonEncode(result.result),
+///       '{"industry":"fintech","target_role":"Senior PM"}',
+///       outputText,
+///       result.teeAttestation!,
+///       plan.first.capability.id,
 ///     );
 ///     print('TEE verified: $ok');
 ///   }

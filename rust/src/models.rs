@@ -150,8 +150,16 @@ pub struct TeeAttestation {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TeeReceipt {
     pub receipt_id: String,
+    /// `enclave_id` of the attestation this receipt belongs to.
+    pub attestation_id: String,
+    pub capability_id: String,
+    /// SHA-256 (hex) of the RFC 8785 text of the input.
     pub input_hash: String,
+    /// SHA-256 (hex) of the RFC 8785 text of the output.
     pub output_hash: String,
+    /// Millionths of a dollar, a whole number.
+    pub price_micro_usd: i64,
+    pub timestamp: String,
     pub signature: String,
 }
 

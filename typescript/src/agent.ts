@@ -47,6 +47,8 @@ export interface AimarketAgentConfig {
   /** Retained for configuration compatibility; paid invokes are always single-shot. */
   maxRetries: number;
   trustedCodeHashes?: Record<string, string>;
+  /** Enclave public key per platform (hex or base64); without it no attestation verifies. */
+  enclavePublicKeys?: Record<string, string>;
   verifyTee: boolean;
   /**
    * Key of a credit account on the hub (credits rail). When set, every invoke is paid by
@@ -127,6 +129,8 @@ export interface AimarketAgentOptions {
   walletKey: string;
   affiliate?: string;
   trustedCodeHashes?: Record<string, string>;
+  /** Enclave public key per platform (hex or base64); without it no attestation verifies. */
+  enclavePublicKeys?: Record<string, string>;
   timeoutMs?: number;
   maxRetries?: number;
   verifyTee?: boolean;
@@ -159,6 +163,7 @@ export class AimarketAgent {
       timeoutMs: opts.timeoutMs ?? 30_000,
       maxRetries: opts.maxRetries ?? 3,
       trustedCodeHashes: opts.trustedCodeHashes,
+      enclavePublicKeys: opts.enclavePublicKeys,
       verifyTee: opts.verifyTee ?? true,
       apiKey: opts.apiKey?.trim() || undefined,
     };
@@ -166,6 +171,7 @@ export class AimarketAgent {
     this.teeVerifier = new TeeVerifier({
       signer: this.signer,
       trustedCodeHashes: this.config.trustedCodeHashes,
+      enclavePublicKeys: this.config.enclavePublicKeys,
     });
     this.fetchFn = opts.fetch ?? fetch;
   }
@@ -582,8 +588,21 @@ export class AimarketAgent {
     return this.teeVerifier.verifyAttestation(attestation, capabilityId);
   }
 
-  verifyTeeReceipt(receipt: TeeReceipt, sentInput: string, receivedOutput: string): boolean {
-    return this.teeVerifier.verifyReceipt(receipt, sentInput, receivedOutput);
+  /** See [TeeVerifier.verifyReceipt]: hashes, capability, attestation and the enclave's signature. */
+  verifyTeeReceipt(
+    receipt: TeeReceipt,
+    sentInput: string,
+    receivedOutput: string,
+    attestation: TeeAttestation,
+    capabilityId: string
+  ): boolean {
+    return this.teeVerifier.verifyReceipt(
+      receipt,
+      sentInput,
+      receivedOutput,
+      attestation,
+      capabilityId
+    );
   }
 
   trustCodeHash(capabilityId: string, codeHash: string): void {

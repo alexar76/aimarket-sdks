@@ -286,68 +286,63 @@ agent.dispose();
 
 ## 5. TEE verification
 
-If a capability runs in a trusted enclave, you can prove it — **before** you send data, and **after** you receive output. The pattern is: register the expected code hash, verify the attestation, abort if it fails, then verify the receipt.
+If a service runs in an enclave, you can check it **before** you send data and **after** you receive the output. You bring two things, and without either of them the SDK refuses everything:
+
+- **the enclave's public key**, from a hardware document you checked. The SDK does not read such documents. For AWS Nitro use `verify_nitro_attestation` in the Python package `aimarket-hub` 3.28.0 or later: it returns the key as `public_key`;
+- **the code hash you trust**: the SHA-256 of the service's code identifier.
+
+Then verify the attestation, stop if it fails, and verify the receipt afterwards. Hub answers carry no attestation or receipt today: a service that runs an enclave returns them itself.
 
 ```dart
-// Dart — register a known-good code hash, then verify the attestation BEFORE sending
-agent.trustCodeHash('cap-id', 'sha256:a1b2c3d4...');
-
-if (!agent.verifyTeeAttestation(attestation, 'cap-id')) {
-  // The capability is NOT running the trusted code in a real enclave — abort.
-  return;
-}
-
-final result = await agent.invoke(
-  capabilityId: 'cap-id',
-  input: input,
-  channelId: channel.id,
-  verifyTee: false,   // already verified the attestation above
+// Dart
+final agent = AimarketAgent(
+  hubUrl: hubUrl,
+  walletKey: walletKey,
+  enclavePublicKeys: {'aws_nitro': enclaveKey},   // base64 or hex
+  trustedCodeHashes: {'cap-id': codeHash},
 );
 
-// Verify the receipt AFTER: proves the output came out of the attested enclave.
-if (result.teeReceipt != null &&
-    !agent.verifyTeeReceipt(result.teeReceipt!, json.encode(input), json.encode(result.output))) {
-  // The output may NOT have been produced in the attested enclave — treat as untrusted.
-}
+// Before you send anything:
+if (!agent.verifyTeeAttestation(attestation, 'cap-id')) return;
+
+// After: did this enclave get this input and give this output?
+// Both texts are RFC 8785 JSON: keys sorted, no spaces.
+final ok = agent.verifyTeeReceipt(receipt, sentInput, receivedOutput, attestation, 'cap-id');
 ```
 
 ```ts
 // TypeScript
-agent.trustCodeHash('cap-id', 'sha256:a1b2c3d4...');
-
-if (!agent.verifyTeeAttestation(attestation, 'cap-id')) return; // abort — not a verified enclave
-
-const result = await agent.invoke({
-  capabilityId: 'cap-id',
-  input,
-  channelId: channel.channel_id,
-  verifyTee: false,
+const agent = new AimarketAgent({
+  hubUrl,
+  walletKey,
+  enclavePublicKeys: { aws_nitro: enclaveKey },
+  trustedCodeHashes: { 'cap-id': codeHash },
 });
 
-if (result.tee_receipt &&
-    !agent.verifyTeeReceipt(result.tee_receipt, JSON.stringify(input), JSON.stringify(result.output))) {
-  // output not verifiably produced in the attested enclave
-}
+if (!agent.verifyTeeAttestation(attestation, 'cap-id')) return;
+const ok = agent.verifyTeeReceipt(receipt, sentInput, receivedOutput, attestation, 'cap-id');
 ```
 
 ```rust
-// Rust — note: the Rust agent exposes verify_tee_attestation + trust_code_hash.
-agent.trust_code_hash("cap-id", "sha256:a1b2c3d4...");
+// Rust
+let agent = AimarketAgent::with_config(AimarketAgentConfig {
+    enclave_public_keys: HashMap::from([("aws_nitro".into(), enclave_key)]),
+    ..AimarketAgentConfig::new(hub_url, wallet_key)
+});
+agent.trust_code_hash("cap-id", &code_hash);
 
 if !agent.verify_tee_attestation(&attestation, "cap-id") {
-    // abort — not a verified enclave
     return Ok(());
 }
-let result = agent.invoke("cap-id", input, &channel.channel_id, None, None, None).await?;
+let ok = agent.verify_tee_receipt(&receipt, sent_input, received_output, &attestation, "cap-id");
 ```
 
-Two complementary ways to verify, plus a built-in pre-flight:
+- **`verifyTeeAttestation(attestation, capabilityId)`** is true when the attestation is fresh, names the code hash you trust, and is signed by the enclave key you configured.
+- **`verifyTeeReceipt(receipt, sentInput, receivedOutput, attestation, capabilityId)`** is true when that enclave signed a receipt for exactly this input, output and capability. It checks the attestation again, except for its age.
+- **Built in:** when you pass an `attestation` to `invoke`, the SDK verifies it before it sends any input. A bad one stops the call (Dart and TypeScript throw the safety exception).
+- **`fetchTrustedHashes()`** takes code hashes from the hub. That trusts the hub: to be protected from its operator, set the hash yourself. A hash you set is never replaced by the hub's.
 
-- **`verifyTeeAttestation(attestation, capabilityId)`** — before send. Checks the enclave's code hash and signature against your trusted set. Returns `false` if the enclave can't be trusted.
-- **`verifyTeeReceipt(receipt, sentInput, receivedOutput)`** *(Dart / TypeScript)* — after receive. Proves the output was produced in the attested enclave from the exact input you sent.
-- **Built-in pre-check:** when you pass an `attestation` to `invoke(..., verifyTee: true)`, the SDK verifies it **before transmitting any input** and **fails closed** — a bad attestation aborts the call (Dart/TS raise the safety exception) so sensitive data never reaches an unverified enclave.
-
-> **Why this matters:** without verification, you are trusting the seller's word that the code you think is running is actually running, in a real enclave. Verify the attestation before you leak input; verify the receipt before you trust the output.
+> **What it proves:** which code answered, as measured by the hardware. It does not prove that the code is good, or that your data was encrypted on the way into the enclave.
 
 ---
 

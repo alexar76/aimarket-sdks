@@ -74,7 +74,7 @@ without the paying wallet's payer proof. Each SDK's README shows both paths.
 ```yaml
 # pubspec.yaml — published on pub.dev:
 dependencies:
-  aimarket_agent: ^0.4.0
+  aimarket_agent: ^0.5.0
 # or run:  dart pub add aimarket_agent
 #
 # Local dev against the monorepo (optional):
@@ -240,7 +240,7 @@ Each language SDK implements the same 5-phase consumer cycle:
 2. **Channel Open** — `POST /ai-market/v2/channel/open` with the on-chain deposit (`tx_hash`, `payer_signature`); skipped when paying with a credit account
 3. **Invoke** — `POST /ai-market/v2/invoke`, paid by `X-API-Key` (credit account) or the payment channel headers
 4. **Settle** — `POST /ai-market/v2/channel/close` with the channel secret (channels only)
-5. **Verify** — Local TEE attestation check (code hash + signature)
+5. **Verify** — Local check of an enclave's attestation and receipt, under the enclave key and code hash you configure
 
 The protocol is universal JSON/HTTP. SDKs are thin wrappers — the real logic is in the hub.
 
