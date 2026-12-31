@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1
+
+The three SDKs stay in lockstep (2026-12-31).
+
+- **`result` holds the payload of an answer a neighbour node delivered.** A hub passes such an answer on as the node
+  wrote it, and many nodes put the payload under `output`; `result` was then empty for a call that had succeeded
+  (a weather reading through modelmarket.dev). `InvokeResult.fromJson` reads `output` when `result` is absent; `result` wins when
+  both are sent.
+
+`market.run`, which this release repairs in TypeScript, exists only there.
+
 ## 0.5.0
 
 Security release (2026-12-26): enclave attestations and receipts. The three SDKs change the same way and stay in

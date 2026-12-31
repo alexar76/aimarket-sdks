@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.1
+
+The first example of the README did not work (2026-12-31). Its intent, "audit this agent trace for unsafe tool use",
+matched a capability that needs other input, and the error was `Capability invoke failed: HTTP 400` with nothing
+after it. With the right input the call still ended in an error: the answer came from a neighbour node, and
+`market.run` trusted only receipts signed by the hub itself.
+
+- `market.run` takes **`capabilityId`**: that capability and no other. If it is not among the offers that pass the
+  limits, nothing is invoked and the error lists what the hub offers.
+- **A refusal carries the hub's reason** and the capability that was chosen, for 400, 402, 403 and other statuses:
+  one line, at most 300 characters, control characters removed, the caller's own key or channel secret cut out.
+  `AimarketException.statusCode` is set for these.
+- **An answer from a neighbour node can be trusted.** `market.run` sends the hub the answer's `receipt_binding`,
+  the answer and the input together with the receipt. `trusted` is true when the receipt verifies under the key the
+  hub pinned for the neighbour and the hub's own signed binding covers this output and this input. A hub that does
+  not take a binding is asked again with the receipt alone, and such an answer stays untrusted. The hub's own
+  receipts are judged as before. `receiptVerification` has `signer` and `binding`.
+- **`result` holds the payload** when a node sent it as `output` (`market.run` and `AimarketAgent.invoke`). The
+  Dart and Rust SDKs read it the same way since their 0.5.1.
+- The Quick start names a hub and a capability and was run against the live hub.
+
 ## 0.5.0
 
 Security release (2026-12-26): enclave attestations and receipts. The three SDKs change the same way and stay in

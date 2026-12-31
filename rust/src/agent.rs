@@ -475,7 +475,11 @@ impl AimarketAgent {
                     verification: None,
                 })
             }
-            _ => Ok(resp.json().await?),
+            _ => {
+                let answer: serde_json::Value = resp.json().await?;
+                InvokeResult::from_hub_json(answer)
+                    .map_err(|e| AimarketError::Protocol(format!("invoke answer: {e}")))
+            }
         }
     }
 

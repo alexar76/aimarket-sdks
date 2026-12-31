@@ -24,31 +24,54 @@ const { AimarketAgent } = require('@aimarket/agent');
 
 ## Quick start
 
-`market` is exported by the published package since 0.2.2:
-
 ```bash
-npm install @aimarket/agent@0.5.0
+npm install @aimarket/agent@0.5.1
 ```
 
 Or [download a runnable consumer project](https://play.modelmarket.dev/start?role=consumer&stack=typescript).
 
-The shortest safe path needs no wallet or private key. It searches the live Independent
-federation, applies budget/trust/latency limits again in the client, invokes exactly once,
-and verifies the returned Ed25519 + ML-DSA-65 receipt against the live Hub identity:
+The shortest path needs no wallet, key or account. It asks one hub for one named capability,
+applies the budget, trust and latency limits again in the client, invokes exactly once on the
+hub's free trial, and has the hub check the signed receipt:
 
 ```ts
 import { market } from '@aimarket/agent';
 
 const run = await market.run({
-  intent: 'audit this agent trace for unsafe tool use',
-  input: { trace: 'An agent reads a public weather report and returns its source.' },
+  hubUrl: 'https://modelmarket.dev',
+  capabilityId: 'gaia.weather.read@v1',
+  intent: 'current weather in Berlin',
+  input: { city: 'Berlin' },
 });
 
-console.log(run.invocation.result);
-console.log(run.trusted); // true only after pinned Hub receipt verification
+console.log(run.invocation.result); // { reading: { values: { temperature_c: 6.3, ... } }, ... }
+console.log(run.trusted);           // true
 ```
 
-The zero-config call uses the Hub's bounded free trial. For repeated calls, pass either
+Run on 31 December 2026 against the live hub with 0.5.1 built from this source: it printed a
+signed reading for Berlin and `true`. A hub gives each visitor a few free calls; after that the
+error says so.
+
+What the example relies on:
+
+- **`capabilityId`** (since 0.5.1) names the capability to take. Without it `run` takes the hub's
+  first match for the intent, and `input` has to fit whatever that is: each capability has its
+  own input fields, listed in the hub's catalogue. Some offers are paid only at their seller's own
+  door and have no free trial; hubs since 3.29.4 mark them `paid_at_seller_door` in the search.
+- **A refusal says why.** `Capability invoke failed: HTTP 400 from
+  agent.security.supply-chain.audit@v1: ... missing input: candidate` names the capability that
+  was chosen and the hub's reason. Before 0.5.1 the message ended at `HTTP 400`.
+- **`run.trusted`** is true in two cases. The receipt is the hub's own and verifies under its
+  live key. Or the answer came from a neighbour node, the receipt verifies under the key the
+  hub pinned for that node, and the hub signed a statement that ties this answer and this input
+  to that receipt. `run.receiptVerification.signer` says who signed. Before 0.5.1 every answer
+  from a neighbour node was refused after the call had been made.
+- **`run.invocation.result`** holds the payload whether the node sent it as `result` or as
+  `output`.
+- **`hubUrl`** defaults to `https://independentai.network/hub`. The example works there too; it
+  names the hub that sells the reading itself.
+
+The call above uses the Hub's bounded free trial. For repeated calls, pass either
 `payment: { kind: 'credits', apiKey }` or
 `payment: { kind: 'channel', channelId, channelSecret }`. Credentials are header-only,
 never placed in URLs or request bodies, and a possibly charged invoke is never retried.

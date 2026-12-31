@@ -134,6 +134,22 @@ export interface SearchResponse {
   protocol_version?: string;
 }
 
+/**
+ * Make `result` hold the capability's payload whichever envelope carried it.
+ *
+ * The Hub's own capabilities answer under `result`. A neighbour's answer is passed through as
+ * the neighbour wrote it, often under `output`, and `invocation.result` was then undefined for
+ * a call that had succeeded (a weather reading through modelmarket.dev, 31 December 2026).
+ */
+export function withResult<T extends InvokeResult>(invocation: T): T {
+  const output = (invocation as { output?: unknown } | undefined)?.output;
+  if (invocation && (invocation.result === undefined || invocation.result === null)
+      && output && typeof output === 'object' && !Array.isArray(output)) {
+    return { ...invocation, result: output as Record<string, unknown> };
+  }
+  return invocation;
+}
+
 /** Map a flat hub search match to the SDK's PlanStep shape. */
 export function searchMatchToPlanStep(m: SearchMatch): PlanStep {
   return {

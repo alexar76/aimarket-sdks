@@ -33,6 +33,7 @@ import {
   channelBalanceRatio,
   channelIsExpired,
   searchMatchToPlanStep,
+  withResult,
 } from './models';
 import { canonicalProofTxHash } from './payerProof';
 import { MarketSigner } from './signer';
@@ -494,7 +495,7 @@ export class AimarketAgent {
       };
     }
 
-    return resp.json();
+    return withResult((await resp.json()) as InvokeResult);
   }
 
   async invokeBatch(opts: {

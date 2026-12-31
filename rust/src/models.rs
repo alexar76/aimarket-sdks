@@ -260,9 +260,48 @@ pub struct BillOfMaterials {
     pub protocol_version: String,
 }
 
+impl InvokeResult {
+    /// Read a hub's invoke answer.
+    ///
+    /// The hub's own capabilities answer under `result`. A neighbour's answer is passed
+    /// through as the neighbour wrote it, often under `output`, and `result` was then `None`
+    /// for a call that had succeeded. The payload is read from `output` when `result` is
+    /// absent.
+    pub fn from_hub_json(mut answer: serde_json::Value) -> Result<Self, serde_json::Error> {
+        if let Some(body) = answer.as_object_mut() {
+            let absent = body.get("result").is_none_or(serde_json::Value::is_null);
+            if absent {
+                if let Some(output) = body.get("output").filter(|value| !value.is_null()).cloned() {
+                    body.insert("result".to_string(), output);
+                }
+            }
+        }
+        serde_json::from_value(answer)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_neighbours_output_is_read_as_the_result() {
+        let routed = serde_json::json!({
+            "ok": true, "success": true, "price_usd": 0.0, "latency_ms": 9.0,
+            "output": {"reading": {"temperature_c": 6.3}},
+        });
+        let parsed = InvokeResult::from_hub_json(routed).unwrap();
+        assert_eq!(parsed.result.unwrap()["reading"]["temperature_c"], 6.3);
+
+        // `result` wins when a node sends both, and a null `output` adds nothing.
+        let both = serde_json::json!({
+            "success": true, "price_usd": 0.0, "latency_ms": 1.0,
+            "result": {"from": "result"}, "output": {"from": "output"},
+        });
+        assert_eq!(InvokeResult::from_hub_json(both).unwrap().result.unwrap()["from"], "result");
+        let none = serde_json::json!({"success": true, "price_usd": 0.0, "latency_ms": 1.0, "output": null});
+        assert!(InvokeResult::from_hub_json(none).unwrap().result.is_none());
+    }
 
     #[test]
     fn iso8601_matches_real_calendar() {

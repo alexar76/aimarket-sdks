@@ -10,11 +10,15 @@ import {
   type SearchMatch,
   type SearchResponse,
   searchMatchToPlanStep,
+  withResult,
 } from './models';
 
 const DEFAULT_HUB = 'https://independentai.network/hub';
 const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_INPUT_BYTES = 128 * 1024;
+const MAX_REASON_CHARS = 300;
+// The Hub's verifier takes 256 KiB; leave room for the envelope.
+const MAX_VERIFY_BYTES = 240 * 1024;
 
 export type MarketPayment =
   | { kind: 'trial'; visitorId?: string }
@@ -26,6 +30,12 @@ export interface MarketRunOptions {
   intent: string;
   /** Input sent only after an offer passes the local budget/trust/latency checks. */
   input: Record<string, unknown>;
+  /**
+   * Take this capability and no other. The search still runs for `intent`; if the capability
+   * is not among the offers that pass the limits, nothing is invoked. Without it the Hub's
+   * first eligible match is used, and `input` has to fit whatever that turns out to be.
+   */
+  capabilityId?: string;
   /** Independent AI Hub by default; include /hub for a subpath deployment. */
   hubUrl?: string;
   /** Maximum routed price for the selected offer. Defaults to $0.25. */
@@ -58,6 +68,22 @@ export interface ReceiptVerification {
   signature_version: string | null;
   signer_matches_live_key: boolean;
   policy_requires_pq: boolean;
+  /** Whose pinned key the receipt verified under: this Hub's address, or a neighbour's. */
+  signer?: string | null;
+  /**
+   * The Hub's signed statement that ties this answer and this input to this receipt
+   * (`receipt_binding`), as the Hub checked it. Present when the answer carried one.
+   */
+  binding?: {
+    valid: boolean;
+    signature_valid?: boolean;
+    signer?: string;
+    hub_matches?: boolean;
+    names_this_receipt?: boolean;
+    output_matches?: boolean;
+    input_matches?: boolean;
+    detail?: string;
+  };
 }
 
 export interface MarketRunResult {
@@ -114,19 +140,81 @@ async function jsonBody<T>(response: Response): Promise<T> {
   }
 }
 
+/** Whether a binding was signed with the Hub's own key: the verifier names that Hub, or "self". */
+function sameHub(signer: unknown, hubUrl: string): boolean {
+  if (typeof signer !== 'string' || !signer) return false;
+  return signer === 'self' || signer.replace(/\/+$/, '') === hubUrl;
+}
+
 function selectedPrice(match: SearchMatch): number {
   const raw: unknown = match.routed_price_usd ?? match.price_per_call_usd;
   if (raw === undefined || raw === null || raw === '') return Number.NaN;
   return Number(raw);
 }
 
+/** Text from a remote Hub, made safe for an error message: one line, bounded. */
+function plainText(value: string, limit: number): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, limit);
+}
+
+/**
+ * The Hub's own words about a refusal. "HTTP 400" alone told a newcomer nothing: the Hub had
+ * said which input field was missing, and the SDK dropped it.
+ *
+ * Anything this SDK sent as a credential is cut out, in case a Hub echoes its request.
+ */
+async function refusalReason(response: Response, secrets: string[]): Promise<string> {
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return '';
+  }
+  const parts: string[] = [];
+  const say = (value: unknown): void => {
+    if (typeof value !== 'string') return;
+    const text = plainText(value, MAX_REASON_CHARS);
+    if (text && !parts.includes(text)) parts.push(text);
+  };
+  const read = (value: unknown, depth: number): void => {
+    if (!value || typeof value !== 'object' || depth > 2) return;
+    if (Array.isArray(value)) {
+      // A validation error: a list of { loc, msg }.
+      for (const item of value.slice(0, 3)) {
+        const entry = item as { loc?: unknown; msg?: unknown };
+        const where = Array.isArray(entry?.loc) ? entry.loc.filter((part) => part !== 'body').join('.') : '';
+        if (typeof entry?.msg === 'string') say(where ? `${where}: ${entry.msg}` : entry.msg);
+      }
+      return;
+    }
+    const data = value as Record<string, unknown>;
+    say(data.error);
+    if (typeof data.detail === 'string') say(data.detail);
+    else read(data.detail, depth + 1);
+    say(data.message);
+    if (Array.isArray(data.missing)) {
+      const names = data.missing.filter((name): name is string => typeof name === 'string').slice(0, 10);
+      if (names.length) say(`missing input: ${names.join(', ')}`);
+    }
+  };
+  read(body, 0);
+  let reason = parts.join(': ');
+  for (const secret of secrets) {
+    if (secret.length >= 4) reason = reason.split(secret).join('[redacted]');
+  }
+  return reason.slice(0, MAX_REASON_CHARS);
+}
+
 function chooseOffer(
   response: SearchResponse,
   budgetUsd: number,
   minTrust: number,
-  maxLatencyMs: number
+  maxLatencyMs: number,
+  capabilityId = ''
 ): PlanStep | undefined {
   const match = (response.matches ?? []).find((candidate) => {
+    if (capabilityId && candidate.capability_id !== capabilityId) return false;
     const price = selectedPrice(candidate);
     const trust = Number(candidate.trust_score ?? 0);
     const latency = Number(candidate.p50_latency_ms ?? Number.POSITIVE_INFINITY);
@@ -193,12 +281,16 @@ async function run(options: MarketRunOptions): Promise<MarketRunResult> {
   const fetchFn = options.fetch ?? fetch;
   const affiliate = (options.affiliate ?? 'aimarket-sdk-ts-market-run').slice(0, 128);
 
+  const capabilityId = options.capabilityId?.trim() ?? '';
+  if (capabilityId.length > 256) throw new AimarketException('capabilityId exceeds 256 characters');
+
   const query = new URLSearchParams({
     intent,
     budget: String(budgetUsd),
     min_trust: String(minTrust),
     max_latency_ms: String(Math.floor(maxLatencyMs)),
-    limit: '10',
+    // A named capability need not be the Hub's first answer to the intent.
+    limit: capabilityId ? '50' : '10',
   });
   const category = options.category?.trim() ?? '';
   if (category.length > 128) throw new AimarketException('category exceeds 128 characters');
@@ -214,12 +306,21 @@ async function run(options: MarketRunOptions): Promise<MarketRunResult> {
     throw new AimarketException(`Market search failed: HTTP ${search.status}`);
   }
   const searchResult = await jsonBody<SearchResponse>(search);
-  const selected = chooseOffer(searchResult, budgetUsd, minTrust, maxLatencyMs);
+  const selected = chooseOffer(searchResult, budgetUsd, minTrust, maxLatencyMs, capabilityId);
   if (!selected) {
+    if (capabilityId) {
+      const offered = (searchResult.matches ?? []).slice(0, 5)
+        .map((candidate) => plainText(String(candidate.capability_id ?? ''), 80)).filter(Boolean);
+      throw new AimarketException(
+        `${capabilityId} is not among the offers this Hub has for "${intent}" within the budget, trust ` +
+        `and latency limits` + (offered.length ? ` (it offers: ${offered.join(', ')})` : '')
+      );
+    }
     throw new AimarketException(`No eligible capability found for: ${intent}`);
   }
 
   const payment = options.payment ?? { kind: 'trial' as const };
+  const secrets: string[] = [];
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-AIMarket-Affiliate': affiliate,
@@ -230,12 +331,14 @@ async function run(options: MarketRunOptions): Promise<MarketRunResult> {
   } else if (payment.kind === 'credits') {
     if (!payment.apiKey?.trim()) throw new AimarketException('credits apiKey is required');
     headers['X-API-Key'] = payment.apiKey.trim();
+    secrets.push(payment.apiKey.trim());
   } else {
     if (!payment.channelId?.trim() || !payment.channelSecret?.trim()) {
       throw new AimarketException('channelId and channelSecret are required');
     }
     headers['X-Payment-Channel'] = payment.channelId.trim();
     headers['X-Payment-Channel-Secret'] = payment.channelSecret.trim();
+    secrets.push(payment.channelSecret.trim());
   }
 
   const body: Record<string, unknown> = {
@@ -254,11 +357,18 @@ async function run(options: MarketRunOptions): Promise<MarketRunResult> {
     { method: 'POST', headers, body: JSON.stringify(body) },
     timeoutMs
   );
+  const chosen = selected.capability.capability_id;
   if (invoked.status === 402) {
-    throw new AimarketPaymentException('Payment or free-trial allowance is required');
+    const reason = await refusalReason(invoked, secrets);
+    throw new AimarketPaymentException(
+      `Payment or free-trial allowance is required for ${chosen}` + (reason ? `: ${reason}` : '')
+    );
   }
   if (invoked.status === 403) {
-    throw new AimarketSafetyException('Invocation was blocked by the Hub safety policy');
+    const reason = await refusalReason(invoked, secrets);
+    throw new AimarketSafetyException(
+      `Invocation of ${chosen} was blocked by the Hub safety policy` + (reason ? `: ${reason}` : '')
+    );
   }
   if (invoked.status === 409) {
     throw new AimarketException(
@@ -267,37 +377,73 @@ async function run(options: MarketRunOptions): Promise<MarketRunResult> {
     );
   }
   if (!invoked.ok) {
-    throw new AimarketException(`Capability invoke failed: HTTP ${invoked.status}`);
+    const reason = await refusalReason(invoked, secrets);
+    throw new AimarketException(
+      `Capability invoke failed: HTTP ${invoked.status} from ${chosen}` + (reason ? `: ${reason}` : ''),
+      invoked.status
+    );
   }
-  const invocation = await jsonBody<InvokeResult>(invoked);
+  // As received: the binding is checked against the answer's own bytes, before `withResult`.
+  const answered = await jsonBody<InvokeResult & { receipt_binding?: Record<string, unknown> }>(invoked);
+  const invocation: InvokeResult = withResult(answered);
 
   const receiptPolicy = options.receiptPolicy ?? 'require';
   let receiptVerification: ReceiptVerification | undefined;
   if (receiptPolicy !== 'off' && invocation.receipt) {
-    const verified = await fetchWithTimeout(
+    const verify = (payload: string): Promise<Response> => fetchWithTimeout(
       fetchFn,
       `${hubUrl}/ai-market/v2/receipts/verify`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-AIMarket-Affiliate': affiliate },
-        body: JSON.stringify({ receipt: invocation.receipt }),
+        body: payload,
       },
       timeoutMs
     );
+    const plain = JSON.stringify({ receipt: invocation.receipt });
+    // An answer another node delivered carries that node's receipt and the Hub's binding of
+    // it. The Hub checks the binding against the answer and the input, so both go along.
+    const bound = answered.receipt_binding
+      ? JSON.stringify({
+        receipt: invocation.receipt,
+        receipt_binding: answered.receipt_binding,
+        response: answered,
+        input: options.input,
+      })
+      : '';
+    const withBinding = Boolean(bound) && new TextEncoder().encode(bound).byteLength <= MAX_VERIFY_BYTES;
+    let verified = await verify(withBinding ? bound : plain);
+    if (withBinding && [400, 413, 422].includes(verified.status)) {
+      // A Hub that does not take a binding still verifies the receipt. Asking again is safe:
+      // verification charges nothing.
+      verified = await verify(plain);
+    }
     if (!verified.ok) {
       throw new AimarketSafetyException(`Receipt verification unavailable: HTTP ${verified.status}`);
     }
     receiptVerification = await jsonBody<ReceiptVerification>(verified);
   }
 
-  const trusted = Boolean(
-    receiptVerification?.valid &&
-    receiptVerification.signer_matches_live_key &&
-    (!receiptVerification.policy_requires_pq || receiptVerification.pq_valid === true)
+  const check = receiptVerification;
+  const pqHolds = Boolean(check && (!check.policy_requires_pq || check.pq_valid === true));
+  // The Hub's own receipt: its signature under the Hub's live key.
+  const ownReceipt = Boolean(check?.valid && check.signer_matches_live_key);
+  // A neighbour's receipt: valid under the key the Hub pinned for that neighbour, and bound to
+  // this answer and this input by a statement the Hub itself signed. Before 0.5.1 such an
+  // answer was refused after the call had been made, whatever the receipt said.
+  const binding = check?.binding;
+  const routedReceipt = Boolean(
+    check?.valid && !check.signer_matches_live_key && binding?.valid === true &&
+    binding.output_matches === true && binding.input_matches === true &&
+    sameHub(binding.signer, hubUrl)
   );
+  const trusted = (ownReceipt || routedReceipt) && pqHolds;
   if (receiptPolicy === 'require' && !trusted) {
     throw new AimarketSafetyException(
-      invocation.receipt ? 'Hub receipt verification failed' : 'Hub returned no signed receipt'
+      !invocation.receipt ? 'Hub returned no signed receipt'
+        : check?.valid && !check.signer_matches_live_key
+          ? 'The receipt is from another node and the Hub did not bind it to this answer'
+          : 'Hub receipt verification failed'
     );
   }
 

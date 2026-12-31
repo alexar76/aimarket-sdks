@@ -240,6 +240,29 @@ void main() {
   });
 
   group('InvokeResult', () {
+    test('a neighbour node\'s output is read as the result', () {
+      final routed = InvokeResult.fromJson({
+        'ok': true,
+        'success': true,
+        'price_usd': 0,
+        'latency_ms': 9.0,
+        'output': {
+          'reading': {'temperature_c': 6.3},
+        },
+      });
+      expect(routed.result?['reading'], {'temperature_c': 6.3});
+
+      // `result` wins when a node sends both; an output that is not an object adds nothing.
+      final both = InvokeResult.fromJson({
+        'success': true,
+        'result': {'from': 'result'},
+        'output': {'from': 'output'},
+      });
+      expect(both.result, {'from': 'result'});
+      final text = InvokeResult.fromJson({'success': true, 'output': 'plain text'});
+      expect(text.result, isNull);
+    });
+
     test('fromJson parses safety blocked result', () {
       final result = InvokeResult.fromJson({
         'success': false,

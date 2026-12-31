@@ -274,7 +274,11 @@ class InvokeResult {
   factory InvokeResult.fromJson(Map<String, dynamic> json) {
     return InvokeResult(
       success: json['success'] as bool? ?? false,
-      result: json['result'] as Map<String, dynamic>?,
+      // The hub's own capabilities answer under `result`. A neighbour's answer is passed
+      // through as the neighbour wrote it, often under `output`.
+      result: (json['result'] ??
+              (json['output'] is Map<String, dynamic> ? json['output'] : null))
+          as Map<String, dynamic>?,
       priceUsd: (json['price_usd'] as num?)?.toDouble() ?? 0,
       latencyMs: (json['latency_ms'] as num?)?.toDouble() ?? 0,
       receipt: json['receipt'] as Map<String, dynamic>?,
