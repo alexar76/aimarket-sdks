@@ -9,10 +9,13 @@ name: Release
 # once manually before its trusted publisher can be configured:
 #   • npm     → npmjs.com → @aimarket/agent → Settings → "Trusted Publisher":
 #       organization alexar76, repository aimarket-sdks, workflow filename release.yml
-#   • crates  → crates.io → aimarket-agent → Settings → "Trusted Publishing":
-#       repository alexar76/aimarket-sdks, workflow release.yml
-#   • pub.dev → package aimarket_agent → Admin → "Automated publishing":
-#       enable GitHub Actions, repository alexar76/aimarket-sdks, tag pattern v{{version}}
+#   • crates  → crates.io → aimarket-agent → Settings → Trusted Publishing:
+#       repository owner alexar76, repository aimarket-sdks, workflow release.yml,
+#       environment release
+#   • pub.dev → package aimarket_agent → Admin → Automated publishing:
+#       enable GitHub Actions, repository alexar76/aimarket-sdks, tag pattern v{{version}}.
+#       Optional: require GitHub Actions environment release.
+#       pub.dev accepts only tag-triggered workflow runs.
 # All three use GitHub OIDC — no secrets stored.
 #
 # Tag convention: v0.1.0 (must match the version in each package manifest;
@@ -103,6 +106,7 @@ jobs:
   crates:
     name: Publish Rust → crates.io (aimarket-agent)
     needs: crates_verify
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -126,6 +130,7 @@ jobs:
 
   pub_dev:
     name: Publish Dart → pub.dev (aimarket_agent)
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     environment: release
     # id-token: write lets `dart pub publish` exchange a GitHub OIDC token for a
